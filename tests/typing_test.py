@@ -93,13 +93,13 @@ def test_functions_have_complete_type_hints():
         for candidate in (func, getattr(func, '__wrapped__', func)):
             sig = inspect.signature(candidate)
             annotations = candidate.__annotations__
-            assert 'return' in annotations, (
-                f'{candidate.__name__} missing return hint'
-            )
+            assert (
+                'return' in annotations
+            ), f'{candidate.__name__} missing return hint'
             for param_name in sig.parameters:
-                assert param_name in annotations, (
-                    f'{candidate.__name__} missing hint for {param_name}'
-                )
+                assert (
+                    param_name in annotations
+                ), f'{candidate.__name__} missing hint for {param_name}'
             if sys.version_info >= (3, 10):
                 hints = typing.get_type_hints(candidate)
                 assert 'return' in hints
