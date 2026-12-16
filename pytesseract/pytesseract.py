@@ -7,6 +7,10 @@ import shlex
 import string
 import subprocess
 import sys
+from collections.abc import Callable
+from collections.abc import Iterator
+from collections.abc import Mapping
+from collections.abc import Sequence
 from contextlib import contextmanager
 from csv import QUOTE_NONE
 from errno import ENOENT
@@ -22,6 +26,13 @@ from os.path import normpath
 from os.path import realpath
 from tempfile import NamedTemporaryFile
 from time import sleep
+from typing import Any
+from typing import cast
+from typing import Literal
+from typing import overload
+from typing import TYPE_CHECKING
+from typing import TypeVar
+from typing import Union
 
 from packaging.version import InvalidVersion
 from packaging.version import parse
@@ -29,7 +40,7 @@ from packaging.version import Version
 from PIL import Image
 
 
-tesseract_cmd = 'tesseract'
+tesseract_cmd: str = 'tesseract'
 
 try:
     from numpy import ndarray
@@ -44,6 +55,20 @@ try:
     pandas_installed = True
 except ModuleNotFoundError:
     pandas_installed = False
+
+if TYPE_CHECKING:
+    from numpy import ndarray as _NDArray
+    from pandas import DataFrame as _DataFrame
+
+    ImageInput = Union[Image.Image, str, _NDArray[Any, Any]]
+    PrepareImageInput = Union[Image.Image, _NDArray[Any, Any]]
+    DataFrame = _DataFrame
+else:
+    ImageInput = Any
+    PrepareImageInput = Any
+    DataFrame = Any
+
+_T = TypeVar('_T')
 
 LOGGER = logging.getLogger('pytesseract')
 
@@ -84,26 +109,26 @@ TESSERACT_ALTO_VERSION = Version('4.1.0')
 
 
 class Output:
-    BYTES = 'bytes'
-    DATAFRAME = 'data.frame'
-    DICT = 'dict'
-    STRING = 'string'
+    BYTES: Literal['bytes'] = 'bytes'
+    DATAFRAME: Literal['data.frame'] = 'data.frame'
+    DICT: Literal['dict'] = 'dict'
+    STRING: Literal['string'] = 'string'
 
 
 class PandasNotSupported(EnvironmentError):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__('Missing pandas package')
 
 
 class TesseractError(RuntimeError):
-    def __init__(self, status, message):
+    def __init__(self, status: int, message: str) -> None:
         self.status = status
         self.message = message
         self.args = (status, message)
 
 
 class TesseractNotFoundError(EnvironmentError):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             f"{tesseract_cmd} is not installed or it's not in your PATH."
             f' See README file for more information.',
@@ -111,20 +136,20 @@ class TesseractNotFoundError(EnvironmentError):
 
 
 class TSVNotSupported(EnvironmentError):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             'TSV output not supported. Tesseract >= 3.05 required',
         )
 
 
 class ALTONotSupported(EnvironmentError):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             'ALTO output not supported. Tesseract >= 4.1.0 required',
         )
 
 
-def kill(process, code):
+def kill(process: subprocess.Popen[bytes], code: int) -> None:
     process.terminate()
     try:
         process.wait(1)
@@ -138,7 +163,10 @@ def kill(process, code):
 
 
 @contextmanager
-def timeout_manager(proc, seconds=None):
+def timeout_manager(
+    proc: subprocess.Popen[bytes],
+    seconds: float | None = None,
+) -> Iterator[bytes]:
     try:
         if not seconds:
             yield proc.communicate()[1]
@@ -151,29 +179,33 @@ def timeout_manager(proc, seconds=None):
             kill(proc, -1)
             raise RuntimeError('Tesseract process timeout')
     finally:
-        proc.stdin.close()
-        proc.stdout.close()
-        proc.stderr.close()
+        if proc.stdin is not None:
+            proc.stdin.close()
+        if proc.stdout is not None:
+            proc.stdout.close()
+        if proc.stderr is not None:
+            proc.stderr.close()
 
 
-def run_once(func):
+def run_once(func: Callable[..., _T]) -> Callable[..., _T]:
     @wraps(func)
-    def wrapper(*args, **kwargs):
-        if not kwargs.pop('cached', False) or wrapper._result is wrapper:
-            wrapper._result = func(*args, **kwargs)
-        return wrapper._result
+    def wrapper(*args: Any, **kwargs: Any) -> _T:
+        if not kwargs.pop('cached', False) or wrapper_state._result is wrapper:
+            wrapper_state._result = func(*args, **kwargs)
+        return cast(_T, wrapper_state._result)
 
-    wrapper._result = wrapper
+    wrapper_state: Any = wrapper
+    wrapper_state._result = wrapper
     return wrapper
 
 
-def get_errors(error_string):
+def get_errors(error_string: bytes) -> str:
     return ' '.join(
         line for line in error_string.decode(DEFAULT_ENCODING).splitlines()
     ).strip()
 
 
-def cleanup(temp_name):
+def cleanup(temp_name: str) -> None:
     """Tries to remove temp files by filename wildcard path."""
     for filename in iglob(f'{temp_name}*' if temp_name else temp_name):
         try:
@@ -183,7 +215,7 @@ def cleanup(temp_name):
                 raise
 
 
-def prepare(image):
+def prepare(image: PrepareImageInput) -> tuple[Image.Image, str]:
     if numpy_installed and isinstance(image, ndarray):
         image = Image.fromarray(image)
 
@@ -205,7 +237,7 @@ def prepare(image):
 
 
 @contextmanager
-def save(image):
+def save(image: ImageInput) -> Iterator[tuple[str, str]]:
     try:
         with NamedTemporaryFile(prefix='tess_', delete=False) as f:
             if isinstance(image, str):
@@ -219,11 +251,11 @@ def save(image):
         cleanup(f.name)
 
 
-def subprocess_args(include_stdout=True):
+def subprocess_args(include_stdout: bool = True) -> dict[str, Any]:
     # See https://github.com/pyinstaller/pyinstaller/wiki/Recipe-subprocess
     # for reference and comments.
 
-    kwargs = {
+    kwargs: dict[str, Any] = {
         'stdin': subprocess.PIPE,
         'stderr': subprocess.PIPE,
         'startupinfo': None,
@@ -244,15 +276,15 @@ def subprocess_args(include_stdout=True):
 
 
 def run_tesseract(
-    input_filename,
-    output_filename_base,
-    extension,
-    lang,
-    config='',
-    nice=0,
-    timeout=0,
-):
-    cmd_args = []
+    input_filename: str,
+    output_filename_base: str,
+    extension: str,
+    lang: str | None,
+    config: str = '',
+    nice: int = 0,
+    timeout: float = 0,
+) -> None:
+    cmd_args: list[str] = []
     not_windows = not (sys.platform == 'win32')
 
     if not_windows and nice != 0:
@@ -284,21 +316,84 @@ def run_tesseract(
             raise TesseractError(proc.returncode, get_errors(error_string))
 
 
-def _read_output(filename: str, return_bytes: bool = False):
+@overload
+def _read_output(
+    filename: str,
+    return_bytes: Literal[False] = False,
+) -> str: ...
+
+
+@overload
+def _read_output(filename: str, return_bytes: Literal[True]) -> bytes: ...
+
+
+@overload
+def _read_output(
+    filename: str,
+    return_bytes: bool = False,
+) -> str | bytes: ...
+
+
+def _read_output(filename: str, return_bytes: bool = False) -> str | bytes:
     with open(filename, 'rb') as output_file:
         if return_bytes:
             return output_file.read()
         return output_file.read().decode(DEFAULT_ENCODING)
 
 
+@overload
 def run_and_get_multiple_output(
-    image,
+    image: ImageInput,
     extensions: list[str],
     lang: str | None = None,
     nice: int = 0,
-    timeout: int = 0,
+    timeout: float = 0,
+    return_bytes: Literal[False] = False,
+) -> list[str | bytes]: ...
+
+
+@overload
+def run_and_get_multiple_output(
+    image: ImageInput,
+    extensions: list[str],
+    lang: str | None,
+    nice: int,
+    timeout: float,
+    return_bytes: Literal[True],
+) -> list[bytes]: ...
+
+
+@overload
+def run_and_get_multiple_output(
+    image: ImageInput,
+    extensions: list[str],
+    lang: str | None = None,
+    nice: int = 0,
+    timeout: float = 0,
+    *,
+    return_bytes: Literal[True],
+) -> list[bytes]: ...
+
+
+@overload
+def run_and_get_multiple_output(
+    image: ImageInput,
+    extensions: list[str],
+    lang: str | None = None,
+    nice: int = 0,
+    timeout: float = 0,
     return_bytes: bool = False,
-):
+) -> list[str | bytes] | list[bytes]: ...
+
+
+def run_and_get_multiple_output(
+    image: ImageInput,
+    extensions: list[str],
+    lang: str | None = None,
+    nice: int = 0,
+    timeout: float = 0,
+    return_bytes: bool = False,
+) -> list[str | bytes] | list[bytes]:
     config = ' '.join(
         EXTENTION_TO_CONFIG.get(extension, '') for extension in extensions
     ).strip()
@@ -308,7 +403,7 @@ def run_and_get_multiple_output(
         config = ''
 
     with save(image) as (temp_name, input_filename):
-        kwargs = {
+        kwargs: dict[str, Any] = {
             'input_filename': input_filename,
             'output_filename_base': temp_name,
             'extension': ' '.join(extensions),
@@ -329,17 +424,66 @@ def run_and_get_multiple_output(
         ]
 
 
+@overload
 def run_and_get_output(
-    image,
-    extension='',
-    lang=None,
-    config='',
-    nice=0,
-    timeout=0,
-    return_bytes=False,
-):
+    image: ImageInput,
+    extension: str = '',
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    timeout: float = 0,
+    return_bytes: Literal[False] = False,
+) -> str: ...
+
+
+@overload
+def run_and_get_output(
+    image: ImageInput,
+    extension: str,
+    lang: str | None,
+    config: str,
+    nice: int,
+    timeout: float,
+    return_bytes: Literal[True],
+) -> bytes: ...
+
+
+@overload
+def run_and_get_output(
+    image: ImageInput,
+    extension: str = '',
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    timeout: float = 0,
+    *,
+    return_bytes: Literal[True],
+) -> bytes: ...
+
+
+@overload
+def run_and_get_output(
+    image: ImageInput,
+    extension: str = '',
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    timeout: float = 0,
+    return_bytes: bool = False,
+) -> str | bytes: ...
+
+
+def run_and_get_output(
+    image: ImageInput,
+    extension: str = '',
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    timeout: float = 0,
+    return_bytes: bool = False,
+) -> str | bytes:
     with save(image) as (temp_name, input_filename):
-        kwargs = {
+        kwargs: dict[str, Any] = {
             'input_filename': input_filename,
             'output_filename_base': temp_name,
             'extension': extension,
@@ -356,8 +500,12 @@ def run_and_get_output(
         )
 
 
-def file_to_dict(tsv, cell_delimiter, str_col_idx):
-    result = {}
+def file_to_dict(
+    tsv: str,
+    cell_delimiter: str,
+    str_col_idx: int,
+) -> dict[str, list[Any]]:
+    result: dict[str, list[Any]] = {}
     rows = [row.split(cell_delimiter) for row in tsv.strip().split('\n')]
     if len(rows) < 2:
         return result
@@ -378,6 +526,7 @@ def file_to_dict(tsv, cell_delimiter, str_col_idx):
             if len(row) <= i:
                 continue
 
+            val: int | str
             if i != str_col_idx:
                 try:
                     val = int(float(row[i]))
@@ -391,7 +540,7 @@ def file_to_dict(tsv, cell_delimiter, str_col_idx):
     return result
 
 
-def is_valid(val, _type):
+def is_valid(val: str, _type: type[Any]) -> bool:
     if _type is int:
         return val.isdigit()
 
@@ -405,7 +554,7 @@ def is_valid(val, _type):
     return True
 
 
-def osd_to_dict(osd):
+def osd_to_dict(osd: str) -> dict[str, Any]:
     return {
         OSD_KEYS[kv[0]][0]: OSD_KEYS[kv[0]][1](kv[1])
         for kv in (line.split(': ') for line in osd.split('\n'))
@@ -414,7 +563,7 @@ def osd_to_dict(osd):
 
 
 @run_once
-def get_languages(config=''):
+def get_languages(config: str = '') -> list[str]:
     cmd_args = [tesseract_cmd, '--list-langs']
     if config:
         cmd_args += shlex.split(config)
@@ -432,7 +581,7 @@ def get_languages(config=''):
     if result.returncode not in (0, 1):
         raise TesseractNotFoundError()
 
-    languages = []
+    languages: list[str] = []
     if result.stdout:
         for line in result.stdout.decode(DEFAULT_ENCODING).split(linesep):
             lang = line.strip()
@@ -443,7 +592,7 @@ def get_languages(config=''):
 
 
 @run_once
-def get_tesseract_version():
+def get_tesseract_version() -> Version:
     """
     Returns Version object of the Tesseract version
     """
@@ -470,34 +619,103 @@ def get_tesseract_version():
     return version
 
 
+@overload
 def image_to_string(
-    image,
-    lang=None,
-    config='',
-    nice=0,
-    output_type=Output.STRING,
-    timeout=0,
-):
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    output_type: Literal['string'] = Output.STRING,
+    timeout: float = 0,
+) -> str: ...
+
+
+@overload
+def image_to_string(
+    image: ImageInput,
+    lang: str | None,
+    config: str,
+    nice: int,
+    output_type: Literal['bytes'],
+    timeout: float = 0,
+) -> bytes: ...
+
+
+@overload
+def image_to_string(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    *,
+    output_type: Literal['bytes'],
+    timeout: float = 0,
+) -> bytes: ...
+
+
+@overload
+def image_to_string(
+    image: ImageInput,
+    lang: str | None,
+    config: str,
+    nice: int,
+    output_type: Literal['dict'],
+    timeout: float = 0,
+) -> dict[str, str]: ...
+
+
+@overload
+def image_to_string(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    *,
+    output_type: Literal['dict'],
+    timeout: float = 0,
+) -> dict[str, str]: ...
+
+
+@overload
+def image_to_string(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    output_type: str = Output.STRING,
+    timeout: float = 0,
+) -> bytes | dict[str, str] | str: ...
+
+
+def image_to_string(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    output_type: str = Output.STRING,
+    timeout: float = 0,
+) -> bytes | dict[str, str] | str:
     """
     Returns the result of a Tesseract OCR run on the provided image to string
     """
-    args = [image, 'txt', lang, config, nice, timeout]
+    args = (image, 'txt', lang, config, nice, timeout)
 
-    return {
-        Output.BYTES: lambda: run_and_get_output(*(args + [True])),
+    outputs: dict[str, Callable[[], bytes | dict[str, str] | str]] = {
+        Output.BYTES: lambda: run_and_get_output(*args, True),
         Output.DICT: lambda: {'text': run_and_get_output(*args)},
         Output.STRING: lambda: run_and_get_output(*args),
-    }[output_type]()
+    }
+    return outputs[output_type]()
 
 
 def image_to_pdf_or_hocr(
-    image,
-    lang=None,
-    config='',
-    nice=0,
-    extension='pdf',
-    timeout=0,
-):
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    extension: str = 'pdf',
+    timeout: float = 0,
+) -> bytes:
     """
     Returns the result of a Tesseract OCR run on the provided image to pdf/hocr
     """
@@ -508,18 +726,18 @@ def image_to_pdf_or_hocr(
     if extension == 'hocr':
         config = f'-c tessedit_create_hocr=1 {config.strip()}'
 
-    args = [image, extension, lang, config, nice, timeout, True]
+    args = (image, extension, lang, config, nice, timeout)
 
-    return run_and_get_output(*args)
+    return run_and_get_output(*args, True)
 
 
 def image_to_alto_xml(
-    image,
-    lang=None,
-    config='',
-    nice=0,
-    timeout=0,
-):
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    timeout: float = 0,
+) -> bytes:
     """
     Returns the result of a Tesseract OCR run on the provided image to ALTO XML
     """
@@ -528,60 +746,235 @@ def image_to_alto_xml(
         raise ALTONotSupported()
 
     config = f'-c tessedit_create_alto=1 {config.strip()}'
-    args = [image, 'xml', lang, config, nice, timeout, True]
+    args = (image, 'xml', lang, config, nice, timeout)
 
-    return run_and_get_output(*args)
+    return run_and_get_output(*args, True)
+
+
+@overload
+def image_to_boxes(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    output_type: Literal['string'] = Output.STRING,
+    timeout: float = 0,
+) -> str: ...
+
+
+@overload
+def image_to_boxes(
+    image: ImageInput,
+    lang: str | None,
+    config: str,
+    nice: int,
+    output_type: Literal['bytes'],
+    timeout: float = 0,
+) -> bytes: ...
+
+
+@overload
+def image_to_boxes(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    *,
+    output_type: Literal['bytes'],
+    timeout: float = 0,
+) -> bytes: ...
+
+
+@overload
+def image_to_boxes(
+    image: ImageInput,
+    lang: str | None,
+    config: str,
+    nice: int,
+    output_type: Literal['dict'],
+    timeout: float = 0,
+) -> dict[str, list[Any]]: ...
+
+
+@overload
+def image_to_boxes(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    *,
+    output_type: Literal['dict'],
+    timeout: float = 0,
+) -> dict[str, list[Any]]: ...
+
+
+@overload
+def image_to_boxes(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    output_type: str = Output.STRING,
+    timeout: float = 0,
+) -> bytes | dict[str, list[Any]] | str: ...
 
 
 def image_to_boxes(
-    image,
-    lang=None,
-    config='',
-    nice=0,
-    output_type=Output.STRING,
-    timeout=0,
-):
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    output_type: str = Output.STRING,
+    timeout: float = 0,
+) -> bytes | dict[str, list[Any]] | str:
     """
     Returns string containing recognized characters and their box boundaries
     """
     config = (
         f'{config.strip()} -c tessedit_create_boxfile=1 batch.nochop makebox'
     )
-    args = [image, 'box', lang, config, nice, timeout]
+    args = (image, 'box', lang, config, nice, timeout)
 
-    return {
-        Output.BYTES: lambda: run_and_get_output(*(args + [True])),
+    outputs: dict[str, Callable[[], bytes | dict[str, list[Any]] | str]] = {
+        Output.BYTES: lambda: run_and_get_output(*args, True),
         Output.DICT: lambda: file_to_dict(
             f'char left bottom right top page\n{run_and_get_output(*args)}',
             ' ',
             0,
         ),
         Output.STRING: lambda: run_and_get_output(*args),
-    }[output_type]()
+    }
+    return outputs[output_type]()
 
 
-def get_pandas_output(args, config=None):
+def get_pandas_output(
+    args: Sequence[Any],
+    config: Mapping[str, Any] | None = None,
+) -> DataFrame:
     if not pandas_installed:
         raise PandasNotSupported()
 
-    kwargs = {'quoting': QUOTE_NONE, 'sep': '\t'}
+    kwargs: dict[str, Any] = {'quoting': QUOTE_NONE, 'sep': '\t'}
     try:
-        kwargs.update(config)
+        if config is not None:
+            kwargs.update(config)
     except (TypeError, ValueError):
         pass
 
-    return pd.read_csv(BytesIO(run_and_get_output(*args)), **kwargs)
+    return cast(
+        DataFrame,
+        pd.read_csv(BytesIO(cast(bytes, run_and_get_output(*args))), **kwargs),
+    )
+
+
+@overload
+def image_to_data(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    output_type: Literal['string'] = Output.STRING,
+    timeout: float = 0,
+    pandas_config: Mapping[str, Any] | None = None,
+) -> str: ...
+
+
+@overload
+def image_to_data(
+    image: ImageInput,
+    lang: str | None,
+    config: str,
+    nice: int,
+    output_type: Literal['bytes'],
+    timeout: float = 0,
+    pandas_config: Mapping[str, Any] | None = None,
+) -> bytes: ...
+
+
+@overload
+def image_to_data(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    *,
+    output_type: Literal['bytes'],
+    timeout: float = 0,
+    pandas_config: Mapping[str, Any] | None = None,
+) -> bytes: ...
+
+
+@overload
+def image_to_data(
+    image: ImageInput,
+    lang: str | None,
+    config: str,
+    nice: int,
+    output_type: Literal['dict'],
+    timeout: float = 0,
+    pandas_config: Mapping[str, Any] | None = None,
+) -> dict[str, list[Any]]: ...
+
+
+@overload
+def image_to_data(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    *,
+    output_type: Literal['dict'],
+    timeout: float = 0,
+    pandas_config: Mapping[str, Any] | None = None,
+) -> dict[str, list[Any]]: ...
+
+
+@overload
+def image_to_data(
+    image: ImageInput,
+    lang: str | None,
+    config: str,
+    nice: int,
+    output_type: Literal['data.frame'],
+    timeout: float = 0,
+    pandas_config: Mapping[str, Any] | None = None,
+) -> DataFrame: ...
+
+
+@overload
+def image_to_data(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    *,
+    output_type: Literal['data.frame'],
+    timeout: float = 0,
+    pandas_config: Mapping[str, Any] | None = None,
+) -> DataFrame: ...
+
+
+@overload
+def image_to_data(
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    output_type: str = Output.STRING,
+    timeout: float = 0,
+    pandas_config: Mapping[str, Any] | None = None,
+) -> bytes | dict[str, list[Any]] | DataFrame | str: ...
 
 
 def image_to_data(
-    image,
-    lang=None,
-    config='',
-    nice=0,
-    output_type=Output.STRING,
-    timeout=0,
-    pandas_config=None,
-):
+    image: ImageInput,
+    lang: str | None = None,
+    config: str = '',
+    nice: int = 0,
+    output_type: str = Output.STRING,
+    timeout: float = 0,
+    pandas_config: Mapping[str, Any] | None = None,
+) -> bytes | dict[str, list[Any]] | DataFrame | str:
     """
     Returns string containing box boundaries, confidences,
     and other information. Requires Tesseract 3.05+
@@ -591,41 +984,114 @@ def image_to_data(
         raise TSVNotSupported()
 
     config = f'-c tessedit_create_tsv=1 {config.strip()}'
-    args = [image, 'tsv', lang, config, nice, timeout]
+    args = (image, 'tsv', lang, config, nice, timeout)
 
-    return {
-        Output.BYTES: lambda: run_and_get_output(*(args + [True])),
+    outputs: dict[
+        str,
+        Callable[[], bytes | dict[str, list[Any]] | DataFrame | str],
+    ] = {
+        Output.BYTES: lambda: run_and_get_output(*args, True),
         Output.DATAFRAME: lambda: get_pandas_output(
-            args + [True],
+            [*args, True],
             pandas_config,
         ),
         Output.DICT: lambda: file_to_dict(run_and_get_output(*args), '\t', -1),
         Output.STRING: lambda: run_and_get_output(*args),
-    }[output_type]()
+    }
+    return outputs[output_type]()
+
+
+@overload
+def image_to_osd(
+    image: ImageInput,
+    lang: str | None = 'osd',
+    config: str = '',
+    nice: int = 0,
+    output_type: Literal['string'] = Output.STRING,
+    timeout: float = 0,
+) -> str: ...
+
+
+@overload
+def image_to_osd(
+    image: ImageInput,
+    lang: str | None,
+    config: str,
+    nice: int,
+    output_type: Literal['bytes'],
+    timeout: float = 0,
+) -> bytes: ...
+
+
+@overload
+def image_to_osd(
+    image: ImageInput,
+    lang: str | None = 'osd',
+    config: str = '',
+    nice: int = 0,
+    *,
+    output_type: Literal['bytes'],
+    timeout: float = 0,
+) -> bytes: ...
+
+
+@overload
+def image_to_osd(
+    image: ImageInput,
+    lang: str | None,
+    config: str,
+    nice: int,
+    output_type: Literal['dict'],
+    timeout: float = 0,
+) -> dict[str, Any]: ...
+
+
+@overload
+def image_to_osd(
+    image: ImageInput,
+    lang: str | None = 'osd',
+    config: str = '',
+    nice: int = 0,
+    *,
+    output_type: Literal['dict'],
+    timeout: float = 0,
+) -> dict[str, Any]: ...
+
+
+@overload
+def image_to_osd(
+    image: ImageInput,
+    lang: str | None = 'osd',
+    config: str = '',
+    nice: int = 0,
+    output_type: str = Output.STRING,
+    timeout: float = 0,
+) -> bytes | dict[str, Any] | str: ...
 
 
 def image_to_osd(
-    image,
-    lang='osd',
-    config='',
-    nice=0,
-    output_type=Output.STRING,
-    timeout=0,
-):
+    image: ImageInput,
+    lang: str | None = 'osd',
+    config: str = '',
+    nice: int = 0,
+    output_type: str = Output.STRING,
+    timeout: float = 0,
+) -> bytes | dict[str, Any] | str:
     """
     Returns string containing the orientation and script detection (OSD)
     """
     config = f'--psm 0 {config.strip()}'
-    args = [image, 'osd', lang, config, nice, timeout]
+    args = (image, 'osd', lang, config, nice, timeout)
 
-    return {
-        Output.BYTES: lambda: run_and_get_output(*(args + [True])),
+    outputs: dict[str, Callable[[], bytes | dict[str, Any] | str]] = {
+        Output.BYTES: lambda: run_and_get_output(*args, True),
         Output.DICT: lambda: osd_to_dict(run_and_get_output(*args)),
         Output.STRING: lambda: run_and_get_output(*args),
-    }[output_type]()
+    }
+    return outputs[output_type]()
 
 
-def main():
+def main() -> int | None:
     if len(sys.argv) == 2:
         filename, lang = sys.argv[1], None
     elif len(sys.argv) == 4 and sys.argv[1] == '-l':
