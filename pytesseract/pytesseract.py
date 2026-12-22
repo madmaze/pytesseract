@@ -610,7 +610,9 @@ def image_to_data(
             pandas_config,
             env=env,
         ),
-        Output.DICT: lambda: file_to_dict(run_and_get_output(*args, env=env), '\t', -1),
+        Output.DICT: lambda: file_to_dict(
+            run_and_get_output(*args, env=env), '\t', -1,
+        ),
         Output.STRING: lambda: run_and_get_output(*args, env=env),
     }[output_type]()
 
