@@ -57,19 +57,23 @@ LANG_SPEC_PATTERN = re.compile(r'^[A-Za-z0-9_]+(?:\+[A-Za-z0-9_]+)*$')
 # the command line. A crafted .traineddata is loaded as native code, so these
 # are rejected inside `config`, which is often assembled from user input.
 # TESSDATA_PREFIX is the safe way to select a different tessdata directory.
-FORBIDDEN_CONFIG_OPTIONS = frozenset({
-    '-l',
-    '--language',
-    '--tessdata-dir',
-    '--user-patterns',
-    '--user-words',
-})
+FORBIDDEN_CONFIG_OPTIONS = frozenset(
+    {
+        '-l',
+        '--language',
+        '--tessdata-dir',
+        '--user-patterns',
+        '--user-words',
+    },
+)
 # -c variables with the same file-loading behaviour as the options above.
-FORBIDDEN_CONFIG_VARIABLES = frozenset({
-    'tessedit_load_sublangs',
-    'user_patterns_file',
-    'user_words_file',
-})
+FORBIDDEN_CONFIG_VARIABLES = frozenset(
+    {
+        'tessedit_load_sublangs',
+        'user_patterns_file',
+        'user_words_file',
+    },
+)
 RGB_MODE = 'RGB'
 SUPPORTED_FORMATS = {
     'JPEG',
