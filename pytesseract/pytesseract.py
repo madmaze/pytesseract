@@ -561,7 +561,8 @@ def image_to_boxes(
     return {
         Output.BYTES: lambda: run_and_get_output(*(args + [True]), env=env),
         Output.DICT: lambda: file_to_dict(
-            f'char left bottom right top page\n{run_and_get_output(*args, env=env)}',
+            'char left bottom right top page\n'
+            f'{run_and_get_output(*args, env=env)}',
             ' ',
             0,
         ),
