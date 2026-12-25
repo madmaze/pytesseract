@@ -31,6 +31,8 @@ from pytesseract.pytesseract import LANG_PATTERN
 from pytesseract.pytesseract import numpy_installed
 from pytesseract.pytesseract import pandas_installed
 from pytesseract.pytesseract import prepare
+from pytesseract.pytesseract import run_tesseract
+from pytesseract.pytesseract import subprocess_args
 
 if numpy_installed:
     import numpy as np
@@ -536,3 +538,39 @@ def test_get_tesseract_version_invalid(tesseract_version, expected_msg):
 )
 def test_allowed_language_formats(lang):
     assert LANG_PATTERN.match(lang)
+
+
+def test_subprocess_environment_is_the_process_environment_by_default():
+    from os import environ
+
+    assert subprocess_args()['env'] is environ
+
+
+def test_subprocess_environment_merges_a_per_call_override(monkeypatch):
+    monkeypatch.setenv('PYTESSERACT_KEEP', 'kept')
+
+    env = subprocess_args(env={'OMP_THREAD_LIMIT': '1'})['env']
+
+    assert env['OMP_THREAD_LIMIT'] == '1'
+    assert env['PYTESSERACT_KEEP'] == 'kept'
+
+
+def test_run_tesseract_passes_the_environment_to_the_process(monkeypatch):
+    captured = {}
+
+    class FakePopen:
+        def __init__(self, args, **kwargs):
+            captured.update(kwargs)
+            self.returncode = 0
+            self.stdin = mock.MagicMock()
+            self.stdout = mock.MagicMock()
+            self.stderr = mock.MagicMock()
+
+        def communicate(self, timeout=None):
+            return b'', b''
+
+    monkeypatch.setattr('pytesseract.pytesseract.subprocess.Popen', FakePopen)
+
+    run_tesseract('in.png', 'out', 'txt', None, env={'OMP_THREAD_LIMIT': '1'})
+
+    assert captured['env']['OMP_THREAD_LIMIT'] == '1'

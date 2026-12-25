@@ -28,7 +28,6 @@ from packaging.version import parse
 from packaging.version import Version
 from PIL import Image
 
-
 tesseract_cmd = 'tesseract'
 
 try:
@@ -219,7 +218,7 @@ def save(image):
         cleanup(f.name)
 
 
-def subprocess_args(include_stdout=True):
+def subprocess_args(include_stdout=True, env=None):
     # See https://github.com/pyinstaller/pyinstaller/wiki/Recipe-subprocess
     # for reference and comments.
 
@@ -227,7 +226,7 @@ def subprocess_args(include_stdout=True):
         'stdin': subprocess.PIPE,
         'stderr': subprocess.PIPE,
         'startupinfo': None,
-        'env': environ,
+        'env': environ if env is None else {**environ, **env},
     }
 
     if hasattr(subprocess, 'STARTUPINFO'):
@@ -251,6 +250,7 @@ def run_tesseract(
     config='',
     nice=0,
     timeout=0,
+    env=None,
 ):
     cmd_args = []
     not_windows = not (sys.platform == 'win32')
@@ -272,7 +272,7 @@ def run_tesseract(
     LOGGER.debug('%r', cmd_args)
 
     try:
-        proc = subprocess.Popen(cmd_args, **subprocess_args())
+        proc = subprocess.Popen(cmd_args, **subprocess_args(env=env))
     except OSError as e:
         if e.errno != ENOENT:
             raise
@@ -298,6 +298,7 @@ def run_and_get_multiple_output(
     nice: int = 0,
     timeout: int = 0,
     return_bytes: bool = False,
+    env: dict[str, str] | None = None,
 ):
     config = ' '.join(
         EXTENTION_TO_CONFIG.get(extension, '') for extension in extensions
@@ -316,6 +317,7 @@ def run_and_get_multiple_output(
             'config': config,
             'nice': nice,
             'timeout': timeout,
+            'env': env,
         }
 
         run_tesseract(**kwargs)
@@ -337,6 +339,7 @@ def run_and_get_output(
     nice=0,
     timeout=0,
     return_bytes=False,
+    env: dict[str, str] | None = None,
 ):
     with save(image) as (temp_name, input_filename):
         kwargs = {
@@ -347,6 +350,7 @@ def run_and_get_output(
             'config': config,
             'nice': nice,
             'timeout': timeout,
+            'env': env,
         }
 
         run_tesseract(**kwargs)
@@ -477,6 +481,7 @@ def image_to_string(
     nice=0,
     output_type=Output.STRING,
     timeout=0,
+    env=None,
 ):
     """
     Returns the result of a Tesseract OCR run on the provided image to string
@@ -484,9 +489,9 @@ def image_to_string(
     args = [image, 'txt', lang, config, nice, timeout]
 
     return {
-        Output.BYTES: lambda: run_and_get_output(*(args + [True])),
-        Output.DICT: lambda: {'text': run_and_get_output(*args)},
-        Output.STRING: lambda: run_and_get_output(*args),
+        Output.BYTES: lambda: run_and_get_output(*(args + [True]), env=env),
+        Output.DICT: lambda: {'text': run_and_get_output(*args, env=env)},
+        Output.STRING: lambda: run_and_get_output(*args, env=env),
     }[output_type]()
 
 
@@ -497,6 +502,7 @@ def image_to_pdf_or_hocr(
     nice=0,
     extension='pdf',
     timeout=0,
+    env=None,
 ):
     """
     Returns the result of a Tesseract OCR run on the provided image to pdf/hocr
@@ -510,7 +516,7 @@ def image_to_pdf_or_hocr(
 
     args = [image, extension, lang, config, nice, timeout, True]
 
-    return run_and_get_output(*args)
+    return run_and_get_output(*args, env=env)
 
 
 def image_to_alto_xml(
@@ -519,6 +525,7 @@ def image_to_alto_xml(
     config='',
     nice=0,
     timeout=0,
+    env=None,
 ):
     """
     Returns the result of a Tesseract OCR run on the provided image to ALTO XML
@@ -530,7 +537,7 @@ def image_to_alto_xml(
     config = f'-c tessedit_create_alto=1 {config.strip()}'
     args = [image, 'xml', lang, config, nice, timeout, True]
 
-    return run_and_get_output(*args)
+    return run_and_get_output(*args, env=env)
 
 
 def image_to_boxes(
@@ -540,6 +547,7 @@ def image_to_boxes(
     nice=0,
     output_type=Output.STRING,
     timeout=0,
+    env=None,
 ):
     """
     Returns string containing recognized characters and their box boundaries
@@ -550,17 +558,18 @@ def image_to_boxes(
     args = [image, 'box', lang, config, nice, timeout]
 
     return {
-        Output.BYTES: lambda: run_and_get_output(*(args + [True])),
+        Output.BYTES: lambda: run_and_get_output(*(args + [True]), env=env),
         Output.DICT: lambda: file_to_dict(
-            f'char left bottom right top page\n{run_and_get_output(*args)}',
+            'char left bottom right top page\n'
+            f'{run_and_get_output(*args, env=env)}',
             ' ',
             0,
         ),
-        Output.STRING: lambda: run_and_get_output(*args),
+        Output.STRING: lambda: run_and_get_output(*args, env=env),
     }[output_type]()
 
 
-def get_pandas_output(args, config=None):
+def get_pandas_output(args, config=None, env=None):
     if not pandas_installed:
         raise PandasNotSupported()
 
@@ -570,7 +579,7 @@ def get_pandas_output(args, config=None):
     except (TypeError, ValueError):
         pass
 
-    return pd.read_csv(BytesIO(run_and_get_output(*args)), **kwargs)
+    return pd.read_csv(BytesIO(run_and_get_output(*args, env=env)), **kwargs)
 
 
 def image_to_data(
@@ -581,6 +590,7 @@ def image_to_data(
     output_type=Output.STRING,
     timeout=0,
     pandas_config=None,
+    env=None,
 ):
     """
     Returns string containing box boundaries, confidences,
@@ -594,13 +604,18 @@ def image_to_data(
     args = [image, 'tsv', lang, config, nice, timeout]
 
     return {
-        Output.BYTES: lambda: run_and_get_output(*(args + [True])),
+        Output.BYTES: lambda: run_and_get_output(*(args + [True]), env=env),
         Output.DATAFRAME: lambda: get_pandas_output(
             args + [True],
             pandas_config,
+            env=env,
         ),
-        Output.DICT: lambda: file_to_dict(run_and_get_output(*args), '\t', -1),
-        Output.STRING: lambda: run_and_get_output(*args),
+        Output.DICT: lambda: file_to_dict(
+            run_and_get_output(*args, env=env),
+            '\t',
+            -1,
+        ),
+        Output.STRING: lambda: run_and_get_output(*args, env=env),
     }[output_type]()
 
 
@@ -611,6 +626,7 @@ def image_to_osd(
     nice=0,
     output_type=Output.STRING,
     timeout=0,
+    env=None,
 ):
     """
     Returns string containing the orientation and script detection (OSD)
@@ -619,9 +635,9 @@ def image_to_osd(
     args = [image, 'osd', lang, config, nice, timeout]
 
     return {
-        Output.BYTES: lambda: run_and_get_output(*(args + [True])),
-        Output.DICT: lambda: osd_to_dict(run_and_get_output(*args)),
-        Output.STRING: lambda: run_and_get_output(*args),
+        Output.BYTES: lambda: run_and_get_output(*(args + [True]), env=env),
+        Output.DICT: lambda: osd_to_dict(run_and_get_output(*args, env=env)),
+        Output.STRING: lambda: run_and_get_output(*args, env=env),
     }[output_type]()
 
 
