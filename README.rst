@@ -130,14 +130,17 @@ If you need custom configuration like `oem`/`psm`, use the **config** keyword.
     cfg_filename = 'words'
     pytesseract.run_and_get_output(image, extension='txt', config=cfg_filename)
 
-Add the following config, if you have tessdata error like: "Error opening data file..."
+If you get a tessdata error like: "Error opening data file...", point
+Tesseract at your tessdata directory with the ``TESSDATA_PREFIX``
+environment variable. Passing ``--tessdata-dir`` in ``config`` is rejected,
+because a config string is often assembled from user input and a custom
+tessdata directory can contain executable models.
 
 .. code-block:: python
 
-    # Example config: r'--tessdata-dir "C:\Program Files (x86)\Tesseract-OCR\tessdata"'
-    # It's important to add double quotes around the dir path.
-    tessdata_dir_config = r'--tessdata-dir "<replace_with_your_tessdata_dir_path>"'
-    pytesseract.image_to_string(image, lang='chi_sim', config=tessdata_dir_config)
+    import os
+    os.environ['TESSDATA_PREFIX'] = r'C:\Program Files (x86)\Tesseract-OCR\tessdata'
+    pytesseract.image_to_string(image, lang='chi_sim')
 
 **Functions**
 

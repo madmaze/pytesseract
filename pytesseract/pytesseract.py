@@ -28,7 +28,6 @@ from packaging.version import parse
 from packaging.version import Version
 from PIL import Image
 
-
 tesseract_cmd = 'tesseract'
 
 try:
@@ -49,6 +48,31 @@ LOGGER = logging.getLogger('pytesseract')
 
 DEFAULT_ENCODING = 'utf-8'
 LANG_PATTERN = re.compile('^[a-z0-9_]+$')
+# Language specification accepted on the tesseract command line: one or more
+# language codes joined by '+', for example 'eng+fra'. Path separators and
+# spaces are rejected so a language can never point at an arbitrary file.
+LANG_SPEC_PATTERN = re.compile(r'^[A-Za-z0-9_]+(?:\+[A-Za-z0-9_]+)*$')
+# Options that make tesseract load models, configs or data from a path given on
+# the command line. A crafted .traineddata is loaded as native code, so these
+# are rejected inside `config`, which is often assembled from user input.
+# TESSDATA_PREFIX is the safe way to select a different tessdata directory.
+FORBIDDEN_CONFIG_OPTIONS = frozenset(
+    {
+        '-l',
+        '--language',
+        '--tessdata-dir',
+        '--user-patterns',
+        '--user-words',
+    },
+)
+# -c variables with the same file-loading behaviour as the options above.
+FORBIDDEN_CONFIG_VARIABLES = frozenset(
+    {
+        'tessedit_load_sublangs',
+        'user_patterns_file',
+        'user_words_file',
+    },
+)
 RGB_MODE = 'RGB'
 SUPPORTED_FORMATS = {
     'JPEG',
@@ -243,6 +267,49 @@ def subprocess_args(include_stdout=True):
     return kwargs
 
 
+def _validate_lang(lang):
+    if not LANG_SPEC_PATTERN.match(lang):
+        raise ValueError(
+            f'Invalid language specification: {lang!r}. Expected language '
+            'codes joined by "+", for example "eng+fra".',
+        )
+
+
+def _validate_config_args(config_args):
+    for index, token in enumerate(config_args):
+        option = token.split('=', 1)[0]
+        # Concatenated short forms (-levil, -cvar=value) must not slip past
+        # the exact-token checks.
+        short = (
+            f'-{option[1]}'
+            if (
+                len(option) > 2
+                and option.startswith('-')
+                and not option.startswith('--')
+            )
+            else ''
+        )
+        if (
+            option in FORBIDDEN_CONFIG_OPTIONS
+            or short in FORBIDDEN_CONFIG_OPTIONS
+        ):
+            raise ValueError(
+                f'Config option {option!r} is not allowed in config: it can '
+                'load models or data from an arbitrary path. Set the '
+                'TESSDATA_PREFIX environment variable instead.',
+            )
+        variable = None
+        if option == '-c' and index + 1 < len(config_args):
+            variable = config_args[index + 1].split('=', 1)[0]
+        elif short == '-c':
+            variable = token[2:].lstrip('=').split('=', 1)[0]
+        if variable in FORBIDDEN_CONFIG_VARIABLES:
+            raise ValueError(
+                f'Config variable {variable!r} is not allowed in config: '
+                'it can load data from an arbitrary path.',
+            )
+
+
 def run_tesseract(
     input_filename,
     output_filename_base,
@@ -261,10 +328,13 @@ def run_tesseract(
     cmd_args += (tesseract_cmd, input_filename, output_filename_base)
 
     if lang is not None:
+        _validate_lang(lang)
         cmd_args += ('-l', lang)
 
     if config:
-        cmd_args += shlex.split(config, posix=not_windows)
+        config_args = shlex.split(config, posix=not_windows)
+        _validate_config_args(config_args)
+        cmd_args += config_args
 
     for _extension in extension.split():
         if _extension not in {'box', 'osd', 'tsv', 'xml'}:

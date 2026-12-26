@@ -536,3 +536,47 @@ def test_get_tesseract_version_invalid(tesseract_version, expected_msg):
 )
 def test_allowed_language_formats(lang):
     assert LANG_PATTERN.match(lang)
+
+
+@pytest.mark.parametrize(
+    'lang',
+    ['eng', 'eng+osd'],
+)
+def test_allowed_language_specs(test_file, lang):
+    assert isinstance(image_to_string(test_file, lang=lang), str)
+
+
+@pytest.mark.parametrize(
+    'lang',
+    ['../evil', 'eng fra', 'eng;rm -rf', 'eng+', 'eng/../evil', r'C:\evil'],
+)
+def test_unsafe_lang_rejected(test_file, lang):
+    with pytest.raises(ValueError, match='Invalid language'):
+        image_to_string(test_file, lang=lang)
+
+
+@pytest.mark.parametrize(
+    'config',
+    [
+        '--tessdata-dir /tmp/evil',
+        '--tessdata-dir=/tmp/evil',
+        '-l evil',
+        '--language evil',
+        '--user-words /tmp/evil',
+        '--user-patterns=/tmp/evil',
+        '--psm 6 --tessdata-dir /tmp/evil',
+        '-c tessedit_load_sublangs=evil',
+        '-cuser_words_file=/tmp/evil',
+        '-ctessedit_load_sublangs=evil',
+        '-c user_words_file=/tmp/evil',
+        '-c user_patterns_file=/tmp/evil',
+        '-levil',
+    ],
+)
+def test_unsafe_config_rejected(test_file, config):
+    with pytest.raises(ValueError, match='not allowed'):
+        image_to_string(test_file, config=config)
+
+
+def test_safe_config_allowed(test_file):
+    assert isinstance(image_to_string(test_file, config='--psm 6'), str)
