@@ -28,7 +28,6 @@ from packaging.version import parse
 from packaging.version import Version
 from PIL import Image
 
-
 tesseract_cmd = 'tesseract'
 
 try:
@@ -279,19 +278,36 @@ def _validate_lang(lang):
 def _validate_config_args(config_args):
     for index, token in enumerate(config_args):
         option = token.split('=', 1)[0]
-        if option in FORBIDDEN_CONFIG_OPTIONS:
+        # Concatenated short forms (-levil, -cvar=value) must not slip past
+        # the exact-token checks.
+        short = (
+            f'-{option[1]}'
+            if (
+                len(option) > 2
+                and option.startswith('-')
+                and not option.startswith('--')
+            )
+            else ''
+        )
+        if (
+            option in FORBIDDEN_CONFIG_OPTIONS
+            or short in FORBIDDEN_CONFIG_OPTIONS
+        ):
             raise ValueError(
                 f'Config option {option!r} is not allowed in config: it can '
                 'load models or data from an arbitrary path. Set the '
                 'TESSDATA_PREFIX environment variable instead.',
             )
+        variable = None
         if option == '-c' and index + 1 < len(config_args):
             variable = config_args[index + 1].split('=', 1)[0]
-            if variable in FORBIDDEN_CONFIG_VARIABLES:
-                raise ValueError(
-                    f'Config variable {variable!r} is not allowed in config: '
-                    'it can load data from an arbitrary path.',
-                )
+        elif short == '-c':
+            variable = token[2:].lstrip('=').split('=', 1)[0]
+        if variable in FORBIDDEN_CONFIG_VARIABLES:
+            raise ValueError(
+                f'Config variable {variable!r} is not allowed in config: '
+                'it can load data from an arbitrary path.',
+            )
 
 
 def run_tesseract(

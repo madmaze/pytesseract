@@ -566,8 +566,11 @@ def test_unsafe_lang_rejected(test_file, lang):
         '--user-patterns=/tmp/evil',
         '--psm 6 --tessdata-dir /tmp/evil',
         '-c tessedit_load_sublangs=evil',
+        '-cuser_words_file=/tmp/evil',
+        '-ctessedit_load_sublangs=evil',
         '-c user_words_file=/tmp/evil',
         '-c user_patterns_file=/tmp/evil',
+        '-levil',
     ],
 )
 def test_unsafe_config_rejected(test_file, config):
