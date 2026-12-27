@@ -29,6 +29,7 @@ from pytesseract import TSVNotSupported
 from pytesseract.pytesseract import file_to_dict
 from pytesseract.pytesseract import LANG_PATTERN
 from pytesseract.pytesseract import numpy_installed
+from pytesseract.pytesseract import osd_to_dict
 from pytesseract.pytesseract import pandas_installed
 from pytesseract.pytesseract import prepare
 
@@ -488,6 +489,45 @@ def test_get_languages(test_config, expected):
 )
 def test_file_to_dict(input_args, expected):
     assert file_to_dict(*input_args) == expected
+
+
+def test_file_to_dict_crlf():
+    tsv = 'level\tconf\ttext\r\n1\t90\thello\r\n2\t80\tworld\r\n'
+    assert file_to_dict(tsv, '\t', -1) == {
+        'level': [1, 2],
+        'conf': [90, 80],
+        'text': ['hello', 'world'],
+    }
+
+
+def test_file_to_dict_missing_trailing_cell_keeps_columns_aligned():
+    # A row whose final (text) cell is missing must not shorten the
+    # text column relative to the other columns.
+    tsv = 'level\tconf\ttext\n1\t-1\n2\t90\thello\n3\t80\tworld'
+    assert file_to_dict(tsv, '\t', -1) == {
+        'level': [1, 2, 3],
+        'conf': [-1, 90, 80],
+        'text': ['', 'hello', 'world'],
+    }
+
+
+def test_osd_to_dict_crlf():
+    osd = (
+        'Page number: 0\r\n'
+        'Orientation in degrees: 90\r\n'
+        'Rotate: 270\r\n'
+        'Orientation confidence: 1.5\r\n'
+        'Script: Latin\r\n'
+        'Script confidence: 2.0\r\n'
+    )
+    assert osd_to_dict(osd) == {
+        'page_num': 0,
+        'orientation': 90,
+        'rotate': 270,
+        'orientation_conf': 1.5,
+        'script': 'Latin',
+        'script_conf': 2.0,
+    }
 
 
 @pytest.mark.parametrize(
