@@ -358,16 +358,21 @@ def run_and_get_output(
 
 def file_to_dict(tsv, cell_delimiter, str_col_idx):
     result = {}
-    rows = [row.split(cell_delimiter) for row in tsv.strip().split('\n')]
+    # splitlines() also handles the CRLF line endings tesseract emits
+    # on Windows, which would otherwise leave a trailing '\r' on the
+    # last header name and on every value in the last column.
+    rows = [row.split(cell_delimiter) for row in tsv.strip().splitlines()]
     if len(rows) < 2:
         return result
 
     header = rows.pop(0)
     length = len(header)
-    if len(rows[-1]) < length:
-        # Fixes bug that occurs when last text string in TSV is null, and
-        # last row is missing a final cell in TSV file
-        rows[-1].append('')
+    for row in rows:
+        if len(row) < length:
+            # Fixes bug that occurs when a text string in TSV is null,
+            # and the row is missing its final cell(s) in TSV file.
+            # Padding every short row keeps all columns the same length.
+            row.extend([''] * (length - len(row)))
 
     if str_col_idx < 0:
         str_col_idx += length
@@ -408,7 +413,7 @@ def is_valid(val, _type):
 def osd_to_dict(osd):
     return {
         OSD_KEYS[kv[0]][0]: OSD_KEYS[kv[0]][1](kv[1])
-        for kv in (line.split(': ') for line in osd.split('\n'))
+        for kv in (line.split(': ') for line in osd.splitlines())
         if len(kv) == 2 and is_valid(kv[1], OSD_KEYS[kv[0]][1])
     }
 
