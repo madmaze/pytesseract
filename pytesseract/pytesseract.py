@@ -194,6 +194,9 @@ def prepare(image):
     if extension not in SUPPORTED_FORMATS:
         raise TypeError('Unsupported image format/type')
 
+    if image.mode == 'P' and 'transparency' in image.info:
+        image = image.convert('RGBA')
+
     if 'A' in image.getbands():
         # discard and replace the alpha channel with white background
         background = Image.new(RGB_MODE, image.size, (255, 255, 255))

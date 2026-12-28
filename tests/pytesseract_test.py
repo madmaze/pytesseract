@@ -369,6 +369,20 @@ def test_image_to_data_common_output(test_file_small, output):
             assert key in result
 
 
+def test_prepare_transparent_palette(tmp_path):
+    filename = tmp_path / 'text.gif'
+    image = Image.new('P', (2, 1))
+    image.putpalette([0, 0, 0, 0, 0, 0])
+    image.putpixel((1, 0), 1)
+    image.save(filename, transparency=0, optimize=False)
+
+    with Image.open(filename) as source:
+        prepared, extension = prepare(source)
+        assert extension == 'GIF'
+        assert prepared.getpixel((0, 0)) == (255, 255, 255)
+        assert prepared.getpixel((1, 0)) == (0, 0, 0)
+
+
 @pytest.mark.parametrize('obj', [1, 1.0, None], ids=['int', 'float', 'none'])
 def test_wrong_prepare_type(obj):
     with pytest.raises(TypeError):
