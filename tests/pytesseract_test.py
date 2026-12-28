@@ -449,6 +449,14 @@ def test_proper_oserror_exception_handling(monkeypatch, test_file, test_path):
         pytesseract.image_to_string(test_file)
 
 
+def test_temp_file_creation_error(test_file):
+    error = PermissionError('cannot create temporary file')
+    with mock.patch('pytesseract.pytesseract.NamedTemporaryFile', side_effect=error):
+        with pytest.raises(PermissionError) as exc:
+            image_to_string(test_file)
+    assert exc.value is error
+
+
 DEFAULT_LANGUAGES = ('fra', 'eng', 'osd')
 
 
