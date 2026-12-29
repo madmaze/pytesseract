@@ -15,7 +15,6 @@ from glob import iglob
 from io import BytesIO
 from os import environ
 from os import extsep
-from os import linesep
 from os import remove
 from os.path import normcase
 from os.path import normpath
@@ -48,7 +47,7 @@ except ModuleNotFoundError:
 LOGGER = logging.getLogger('pytesseract')
 
 DEFAULT_ENCODING = 'utf-8'
-LANG_PATTERN = re.compile('^[a-z0-9_]+$')
+LANG_PATTERN = re.compile(r'^(?:[a-z0-9_]+|script[/\\][A-Za-z0-9_]+)$')
 RGB_MODE = 'RGB'
 SUPPORTED_FORMATS = {
     'JPEG',
@@ -434,7 +433,7 @@ def get_languages(config=''):
 
     languages = []
     if result.stdout:
-        for line in result.stdout.decode(DEFAULT_ENCODING).split(linesep):
+        for line in result.stdout.decode(DEFAULT_ENCODING).splitlines():
             lang = line.strip()
             if LANG_PATTERN.match(lang):
                 languages.append(lang)
