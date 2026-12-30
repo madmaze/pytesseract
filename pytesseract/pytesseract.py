@@ -157,13 +157,21 @@ def timeout_manager(proc, seconds=None):
 
 
 def run_once(func):
+    cache = None
+
     @wraps(func)
     def wrapper(*args, **kwargs):
-        if not kwargs.pop('cached', False) or wrapper._result is wrapper:
-            wrapper._result = func(*args, **kwargs)
-        return wrapper._result
+        nonlocal cache
+        cached = kwargs.pop('cached', False)
+        key = (tesseract_cmd, args, kwargs)
+        entry = cache
+        if cached and entry is not None and entry[0] == key:
+            return entry[1]
 
-    wrapper._result = wrapper
+        result = func(*args, **kwargs)
+        cache = (key, result)
+        return result
+
     return wrapper
 
 

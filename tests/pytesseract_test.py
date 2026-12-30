@@ -478,6 +478,28 @@ def test_get_languages(test_config, expected):
         assert lang in result
 
 
+def test_cached_languages_respect_config():
+    custom = f'--tessdata-dir "{TESSDATA_DIR}"'
+    default = get_languages()
+    assert 'fra' in default
+    languages = get_languages(config=custom, cached=True)
+    assert 'dzo_test' in languages
+    assert 'fra' not in languages
+    assert get_languages(cached=True) == default
+
+
+def test_cached_version_respects_command():
+    get_tesseract_version()
+    with mock.patch('pytesseract.pytesseract.tesseract_cmd', 'other'):
+        with mock.patch('subprocess.check_output') as output:
+            output.return_value = b'5.4.0'
+            assert get_tesseract_version(cached=True).public == '5.4.0'
+            get_tesseract_version(cached=True)
+            assert output.call_count == 1
+            get_tesseract_version()
+            assert output.call_count == 2
+
+
 @pytest.mark.parametrize(
     ('input_args', 'expected'),
     (
