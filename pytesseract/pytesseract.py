@@ -163,7 +163,7 @@ def run_once(func):
     def wrapper(*args, **kwargs):
         nonlocal cache
         cached = kwargs.pop('cached', False)
-        key = (tesseract_cmd, args, kwargs)
+        key = (tesseract_cmd, environ.get('TESSDATA_PREFIX'), args, kwargs)
         entry = cache
         if cached and entry is not None and entry[0] == key:
             return entry[1]

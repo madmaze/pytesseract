@@ -485,6 +485,16 @@ def test_cached_languages_respect_config():
     languages = get_languages(config=custom, cached=True)
     assert 'dzo_test' in languages
     assert 'fra' not in languages
+    with mock.patch('subprocess.run') as run:
+        assert get_languages(config=custom, cached=True) == languages
+        run.assert_not_called()
+    assert get_languages(cached=True) == default
+
+
+def test_cached_languages_respect_tessdata_prefix():
+    default = get_languages()
+    with mock.patch.dict('os.environ', TESSDATA_PREFIX=TESSDATA_DIR):
+        assert 'dzo_test' in get_languages(cached=True)
     assert get_languages(cached=True) == default
 
 
