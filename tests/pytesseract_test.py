@@ -490,6 +490,29 @@ def test_file_to_dict(input_args, expected):
     assert file_to_dict(*input_args) == expected
 
 
+def test_file_to_dict_missing_text_keeps_following_rows_aligned():
+    tsv = (
+        'level\tconf\ttext\n'
+        '1\t-1\n'
+        '5\t92.8\t0012\n'
+        '5\t94.0\t文档\n'
+        '1\t-1\t\n'
+    )
+    assert file_to_dict(tsv, '\t', -1) == {
+        'level': [1, 5, 5, 1],
+        'conf': [-1, 92, 94, -1],
+        'text': ['', '0012', '文档', ''],
+    }
+
+
+def test_file_to_dict_box_character_is_text():
+    data = 'char left bottom right top page\n7 1 2 3 4 0\n书 4 5 6 7 0\n'
+    boxes = file_to_dict(data, ' ', 0)
+    assert boxes['char'] == ['7', '书']
+    assert boxes['left'] == [1, 4]
+    assert boxes['page'] == [0, 0]
+
+
 @pytest.mark.parametrize(
     ('tesseract_version', 'expected'),
     (

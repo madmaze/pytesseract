@@ -357,36 +357,30 @@ def run_and_get_output(
 
 
 def file_to_dict(tsv, cell_delimiter, str_col_idx):
-    result = {}
-    rows = [row.split(cell_delimiter) for row in tsv.strip().split('\n')]
-    if len(rows) < 2:
-        return result
+    lines = tsv.strip().split('\n')
+    if len(lines) < 2:
+        return {}
 
-    header = rows.pop(0)
+    header = lines.pop(0).split(cell_delimiter)
     length = len(header)
-    if len(rows[-1]) < length:
-        # Fixes bug that occurs when last text string in TSV is null, and
-        # last row is missing a final cell in TSV file
-        rows[-1].append('')
-
     if str_col_idx < 0:
         str_col_idx += length
 
-    for i, head in enumerate(header):
-        result[head] = list()
-        for row in rows:
-            if len(row) <= i:
-                continue
+    result = {head: [] for head in header}
+    columns = list(result.values())
+    for line in lines:
+        row = line.split(cell_delimiter)
+        # Empty text cells can be omitted before another page, not just at EOF.
+        if str_col_idx == length - 1 and len(row) == length - 1:
+            row.append('')
 
+        for i, (column, value) in enumerate(zip(columns, row)):
             if i != str_col_idx:
                 try:
-                    val = int(float(row[i]))
+                    value = int(float(value))
                 except ValueError:
-                    val = row[i]
-            else:
-                val = row[i]
-
-            result[head].append(val)
+                    pass
+            column.append(value)
 
     return result
 
