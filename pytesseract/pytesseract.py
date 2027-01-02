@@ -498,8 +498,17 @@ def get_languages(config=''):
     except OSError:
         raise TesseractNotFoundError()
 
-    # tesseract 3.x
-    if result.returncode not in (0, 1):
+    if result.returncode < 0:
+        # Killed by a signal. Tesseract 5.5.0 aborts (SIGABRT) instead of
+        # exiting with status 1 when --tessdata-dir is not a readable
+        # directory. Treat it like a failed listing: no languages.
+        LOGGER.warning(
+            '%r was terminated by signal %d',
+            cmd_args,
+            -result.returncode,
+        )
+    elif result.returncode not in (0, 1):
+        # tesseract 3.x
         raise TesseractNotFoundError()
 
     languages = []
