@@ -449,6 +449,18 @@ def test_proper_oserror_exception_handling(monkeypatch, test_file, test_path):
         pytesseract.image_to_string(test_file)
 
 
+@pytest.mark.parametrize('newline', [b'\n', b'\r\n'])
+def test_get_languages_includes_script_models(newline):
+    languages = ['eng', 'script/Latin', 'script/HanS_vert', r'script\Fraktur']
+    output = ['List of available languages (4):', *languages]
+    with mock.patch('subprocess.run', spec=True) as run:
+        run.return_value.returncode = 0
+        run.return_value.stdout = newline.join(
+            line.encode() for line in output
+        )
+        assert get_languages.__wrapped__() == languages
+
+
 DEFAULT_LANGUAGES = ('fra', 'eng', 'osd')
 
 
