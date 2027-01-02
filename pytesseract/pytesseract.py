@@ -221,8 +221,9 @@ def prepare(image):
 
 @contextmanager
 def save(image):
+    f = NamedTemporaryFile(prefix='tess_', delete=False)
     try:
-        with NamedTemporaryFile(prefix='tess_', delete=False) as f:
+        with f:
             if isinstance(image, str):
                 yield f.name, realpath(normpath(normcase(image)))
                 return
