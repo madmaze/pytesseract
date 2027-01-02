@@ -460,6 +460,32 @@ def test_temp_file_creation_error(test_file):
     assert exc.value is error
 
 
+def _fake_run(returncode, stdout=b''):
+    return mock.patch(
+        'subprocess.run',
+        spec=True,
+        return_value=mock.Mock(returncode=returncode, stdout=stdout),
+    )
+
+
+def test_get_languages_tesseract_aborted(caplog):
+    # Tesseract 5.5.0 aborts on a missing tessdata dir (SIGABRT == -6).
+    crash = (
+        b'terminate called after throwing an instance of '
+        b"'std::filesystem::__cxx11::filesystem_error'\n"
+        b'  what():  filesystem error: cannot open directory [invalid/]\n'
+    )
+    with _fake_run(-6, crash), caplog.at_level('WARNING', 'pytesseract'):
+        assert get_languages.__wrapped__('--tessdata-dir invalid/') == []
+    assert 'terminated by signal 6' in caplog.text
+
+
+@pytest.mark.parametrize('returncode', [2, 127])
+def test_get_languages_unexpected_exit_status(returncode):
+    with _fake_run(returncode), pytest.raises(TesseractNotFoundError):
+        get_languages.__wrapped__()
+
+
 DEFAULT_LANGUAGES = ('fra', 'eng', 'osd')
 
 
@@ -487,6 +513,47 @@ def test_get_languages(test_config, expected):
 
     for lang in expected:
         assert lang in result
+
+
+def test_cached_languages_respect_config():
+    custom = f'--tessdata-dir "{TESSDATA_DIR}"'
+    default = get_languages()
+    assert 'fra' in default
+    languages = get_languages(config=custom, cached=True)
+    assert 'dzo_test' in languages
+    assert 'fra' not in languages
+    with mock.patch('subprocess.run') as run:
+        assert get_languages(config=custom, cached=True) == languages
+        run.assert_not_called()
+    assert get_languages(cached=True) == default
+
+
+def test_cached_languages_respect_positional_config():
+    custom = f'--tessdata-dir "{TESSDATA_DIR}"'
+    default = get_languages()
+    languages = get_languages(custom, cached=True)
+    assert 'dzo_test' in languages
+    assert 'fra' not in languages
+    assert get_languages(cached=True) == default
+
+
+def test_cached_languages_respect_tessdata_prefix():
+    default = get_languages()
+    with mock.patch.dict('os.environ', TESSDATA_PREFIX=TESSDATA_DIR):
+        assert 'dzo_test' in get_languages(cached=True)
+    assert get_languages(cached=True) == default
+
+
+def test_cached_version_respects_command():
+    get_tesseract_version()
+    with mock.patch('pytesseract.pytesseract.tesseract_cmd', 'other'):
+        with mock.patch('subprocess.check_output') as output:
+            output.return_value = b'5.4.0'
+            assert get_tesseract_version(cached=True).public == '5.4.0'
+            get_tesseract_version(cached=True)
+            assert output.call_count == 1
+            get_tesseract_version()
+            assert output.call_count == 2
 
 
 @pytest.mark.parametrize(

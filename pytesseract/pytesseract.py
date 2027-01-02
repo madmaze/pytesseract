@@ -157,13 +157,28 @@ def timeout_manager(proc, seconds=None):
 
 
 def run_once(func):
+    """Remember the last result of func.
+
+    With ``cached=True`` the remembered result is reused only if
+    ``tesseract_cmd``, ``TESSDATA_PREFIX`` and the call arguments are the same
+    as for the call that produced it. Other changes to the environment, or to
+    files under the same tessdata directory, are not detected.
+    """
+    cache = None
+
     @wraps(func)
     def wrapper(*args, **kwargs):
-        if not kwargs.pop('cached', False) or wrapper._result is wrapper:
-            wrapper._result = func(*args, **kwargs)
-        return wrapper._result
+        nonlocal cache
+        cached = kwargs.pop('cached', False)
+        key = (tesseract_cmd, environ.get('TESSDATA_PREFIX'), args, kwargs)
+        entry = cache
+        if cached and entry is not None and entry[0] == key:
+            return entry[1]
 
-    wrapper._result = wrapper
+        result = func(*args, **kwargs)
+        cache = (key, result)
+        return result
+
     return wrapper
 
 
@@ -429,8 +444,17 @@ def get_languages(config=''):
     except OSError:
         raise TesseractNotFoundError()
 
-    # tesseract 3.x
-    if result.returncode not in (0, 1):
+    if result.returncode < 0:
+        # Killed by a signal. Tesseract 5.5.0 aborts (SIGABRT) instead of
+        # exiting with status 1 when --tessdata-dir is not a readable
+        # directory. Treat it like a failed listing: no languages.
+        LOGGER.warning(
+            '%r was terminated by signal %d',
+            cmd_args,
+            -result.returncode,
+        )
+    elif result.returncode not in (0, 1):
+        # tesseract 3.x
         raise TesseractNotFoundError()
 
     languages = []
