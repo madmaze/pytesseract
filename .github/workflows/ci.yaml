@@ -17,10 +17,16 @@ concurrency:
 jobs:
   tox:
     name: ${{ matrix.env }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        env: [py39, py310, py311, py312, py313]
+        env: [py310, py311, py312, py313]
+        os: [ubuntu-latest]
+        include:
+        # setup-python has no Python 3.9 build for ubuntu-latest (26.04)
+        - env: py39
+          os: ubuntu-24.04
     steps:
     - uses: asottile/workflows/.github/actions/fast-checkout@v1.8.0
       with:

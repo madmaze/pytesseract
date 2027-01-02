@@ -451,6 +451,32 @@ def test_proper_oserror_exception_handling(monkeypatch, test_file, test_path):
         pytesseract.image_to_string(test_file)
 
 
+def _fake_run(returncode, stdout=b''):
+    return mock.patch(
+        'subprocess.run',
+        spec=True,
+        return_value=mock.Mock(returncode=returncode, stdout=stdout),
+    )
+
+
+def test_get_languages_tesseract_aborted(caplog):
+    # Tesseract 5.5.0 aborts on a missing tessdata dir (SIGABRT == -6).
+    crash = (
+        b'terminate called after throwing an instance of '
+        b"'std::filesystem::__cxx11::filesystem_error'\n"
+        b'  what():  filesystem error: cannot open directory [invalid/]\n'
+    )
+    with _fake_run(-6, crash), caplog.at_level('WARNING', 'pytesseract'):
+        assert get_languages.__wrapped__('--tessdata-dir invalid/') == []
+    assert 'terminated by signal 6' in caplog.text
+
+
+@pytest.mark.parametrize('returncode', [2, 127])
+def test_get_languages_unexpected_exit_status(returncode):
+    with _fake_run(returncode), pytest.raises(TesseractNotFoundError):
+        get_languages.__wrapped__()
+
+
 DEFAULT_LANGUAGES = ('fra', 'eng', 'osd')
 
 
