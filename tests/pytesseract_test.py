@@ -491,6 +491,15 @@ def test_cached_languages_respect_config():
     assert get_languages(cached=True) == default
 
 
+def test_cached_languages_respect_positional_config():
+    custom = f'--tessdata-dir "{TESSDATA_DIR}"'
+    default = get_languages()
+    languages = get_languages(custom, cached=True)
+    assert 'dzo_test' in languages
+    assert 'fra' not in languages
+    assert get_languages(cached=True) == default
+
+
 def test_cached_languages_respect_tessdata_prefix():
     default = get_languages()
     with mock.patch.dict('os.environ', TESSDATA_PREFIX=TESSDATA_DIR):
